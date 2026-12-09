@@ -1,0 +1,52 @@
+# WTA Forms — stack para Portainer (Docker Swarm + Traefik), no mesmo padrão do YTB Conversor.
+# Não publica nenhuma porta na VPS: o acesso é só pelo Traefik, no domínio abaixo.
+#
+# No Portainer: Stacks → Add stack → nome "wtaforms" → cole este arquivo →
+# em "Environment variables" adicione:
+#   SEGREDO_APP     = (uma senha longa aleatória, ex.: resultado de  openssl rand -hex 32)
+#   ADMIN_EMAIL     = seu e-mail de login no painel
+#   ADMIN_SENHA     = sua senha do painel (mínimo 8 caracteres)
+version: "3.8"
+
+services:
+  app:
+    image: ${IMAGEM:-ghcr.io/gilsonalvesgwta/wta-forms:latest}
+    environment:
+      - PORT=3000
+      - DATA_DIR=/data
+      - TZ=America/Sao_Paulo
+      - PUBLIC_URL=https://${DOMINIO:-forms.wtatech.com.br}
+      - APP_SECRET=${SEGREDO_APP}
+      - ADMIN_NAME=${ADMIN_NOME:-Rhus Moreira}
+      - ADMIN_EMAIL=${ADMIN_EMAIL}
+      - ADMIN_PASSWORD=${ADMIN_SENHA}
+    volumes:
+      - dados:/data
+    networks:
+      - traefik
+    deploy:
+      mode: replicated
+      replicas: 1
+      restart_policy:
+        condition: any
+        delay: 10s
+      resources:
+        limits:
+          memory: ${LIMITE_MEMORIA:-512M}
+      labels:
+        - traefik.enable=true
+        - traefik.docker.network=${REDE_TRAEFIK:-Wtatechor3Net}
+        - traefik.http.routers.wtaforms.rule=Host(`${DOMINIO:-forms.wtatech.com.br}`)
+        - traefik.http.routers.wtaforms.entrypoints=${ENTRADA_TRAEFIK:-websecure}
+        - traefik.http.routers.wtaforms.tls=true
+        - traefik.http.routers.wtaforms.tls.certresolver=${RESOLVEDOR_TLS:-letsencryptresolver}
+        - traefik.http.routers.wtaforms.service=wtaforms
+        - traefik.http.services.wtaforms.loadbalancer.server.port=3000
+
+volumes:
+  dados:
+
+networks:
+  traefik:
+    external: true
+    name: ${REDE_TRAEFIK:-Wtatechor3Net}

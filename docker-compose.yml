@@ -1,0 +1,17 @@
+# Opção A — VPS com Nginx (ou sem proxy ainda).
+# Sobe o sistema em 127.0.0.1:3100; o Nginx publica em https://forms.wtatech.com.br
+#   docker compose up -d --build
+services:
+  wta-forms:
+    build: .
+    image: wta-forms:latest
+    container_name: wta-forms
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - PORT=3000
+      - DATA_DIR=/data
+    ports:
+      - "127.0.0.1:3100:3000"
+    volumes:
+      - ./data:/data

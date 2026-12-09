@@ -49,11 +49,27 @@ function requireUser(req) {
 
 function userCount() { return db.prepare('SELECT COUNT(*) AS n FROM users').get().n; }
 
+const cleanEnv = (v) => String(v == null ? '' : v).trim().replace(/^(['"])(.*)\1$/, '$2').trim();
+
+/**
+ * O administrador principal vem das variáveis da stack (ADMIN_EMAIL / ADMIN_PASSWORD).
+ * A cada início: cria esse usuário se não existir e garante que a senha é a da stack.
+ * Assim, para trocar ou recuperar a senha, basta mudar a variável e reiniciar.
+ */
 function ensureAdminFromEnv() {
-  const email = process.env.ADMIN_EMAIL, pw = process.env.ADMIN_PASSWORD;
-  if (!email || !pw || userCount() > 0) return;
-  db.prepare('INSERT INTO users(email, name, password_hash) VALUES(?,?,?)').run(email.toLowerCase(), process.env.ADMIN_NAME || 'Administrador', hashPassword(pw));
-  console.log(`[auth] usuário administrador criado: ${email}`);
+  const email = cleanEnv(process.env.ADMIN_EMAIL).toLowerCase();
+  const pw = cleanEnv(process.env.ADMIN_PASSWORD);
+  if (!email && !pw) return;
+  if (!email || !pw) { console.warn('[auth] ADMIN_EMAIL e ADMIN_PASSWORD precisam estar os dois preenchidos'); return; }
+  if (pw.length < 8) console.warn('[auth] atenção: a senha do administrador tem menos de 8 caracteres');
+  const u = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  if (!u) {
+    db.prepare('INSERT INTO users(email, name, password_hash) VALUES(?,?,?)').run(email, cleanEnv(process.env.ADMIN_NAME) || 'Administrador', hashPassword(pw));
+    console.log(`[auth] administrador criado: ${email}`);
+  } else if (!verifyPassword(pw, u.password_hash)) {
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(pw), u.id);
+    console.log(`[auth] senha do administrador ${email} atualizada a partir da stack`);
+  } else console.log(`[auth] administrador: ${email}`);
 }
 
 module.exports = { hashPassword, verifyPassword, createSessionCookie, clearCookie, currentUser, requireUser, userCount, ensureAdminFromEnv };

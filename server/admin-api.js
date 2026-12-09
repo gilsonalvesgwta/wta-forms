@@ -112,7 +112,8 @@ function register(router) {
     rateLimit('login:' + clientIp(req), 10, 5 * 60000);
     const b = await json(req);
     const u = db.prepare('SELECT * FROM users WHERE email = ?').get(String(b.email || '').toLowerCase().trim());
-    if (!u || !Auth.verifyPassword(b.password || '', u.password_hash)) throw new HttpError(401, 'E-mail ou senha incorretos');
+    const pw = String(b.password || '');
+    if (!u || !(Auth.verifyPassword(pw, u.password_hash) || (pw.trim() !== pw && Auth.verifyPassword(pw.trim(), u.password_hash)))) throw new HttpError(401, 'E-mail ou senha incorretos');
     send(res, 200, { ok: true }, { 'Set-Cookie': Auth.createSessionCookie(u.id, req.headers['x-forwarded-proto'] === 'https') });
   });
   router.post('/api/auth/logout', async (req, res) => send(res, 200, { ok: true }, { 'Set-Cookie': Auth.clearCookie() }));

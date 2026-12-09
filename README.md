@@ -52,7 +52,8 @@ Se usar Cloudflare, deixe a nuvem **cinza** (somente DNS) até o certificado ser
 
 ## 4. Primeiro acesso
 
-Abra **https://forms.wtatech.com.br/admin** e entre com o e-mail e a senha que você definiu.
+Abra **https://forms.wtatech.com.br/admin** e entre com o `ADMIN_EMAIL` e a `ADMIN_SENHA` da stack.
+Esquecer a senha não é problema: troque `ADMIN_SENHA` na stack e clique em **Update the stack**. A senha do administrador principal é sempre a da stack.
 O formulário **"Consultoria de Consórcio — Servocar"** já vem criado (como rascunho), seguindo o documento.
 
 ### Para colocar o formulário da Servocar no ar

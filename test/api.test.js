@@ -40,7 +40,7 @@ test('fluxo completo do lead', async () => {
   const forms = (await call('GET', '/api/forms')).body;
   const f = forms[0];
   const full = (await call('GET', `/api/forms/${f.id}`)).body;
-  full.config.integrations.webhooks = [{ id: 'w1', name: 'teste', url: `http://127.0.0.1:${HOOK}/`, events: ['lead.created', 'lead.qualified', 'response.completed', 'lead.abandoned', 'meeting.scheduled'], headers: [], active: true }];
+  full.config.integrations.webhooks = [{ id: 'w1', name: 'teste', url: `http://127.0.0.1:${HOOK}/`, events: ['lead.created', 'lead.updated', 'lead.qualified', 'response.completed', 'lead.abandoned', 'meeting.scheduled'], headers: [], active: true }];
   full.config.integrations.abandonMinutes = 2;
   assert.equal((await call('PUT', `/api/forms/${f.id}`, { config: full.config })).status, 200);
   assert.equal((await call('GET', `/${f.slug}`, null, false)).status, 404, 'rascunho não abre');
@@ -54,26 +54,29 @@ test('fluxo completo do lead', async () => {
   assert.equal(blocked.status, 403);
 
   const tracking = { utm_source: 'facebook', utm_content: 'P2-A', fbclid: 'abc' };
-  const a = { q_objetivo: 'o_casa', q_prazo: 'p_agora' };
-  const c1 = await call('POST', `/api/p/${f.id}/responses`, { answers: a, last: 'q_patrimonio', tracking }, false);
+  // 1ª pergunta: nome + WhatsApp → já vira lead e avisa o CRM
+  const a = { q_contato: { nome: 'Maria Teste', whatsapp: '+55 (48) 98888-7777' } };
+  const c1 = await call('POST', `/api/p/${f.id}/responses`, { answers: a, last: 'q_objetivo', tracking }, false);
   assert.equal(c1.status, 201);
+  assert.equal(c1.body.isLead, true);
+  assert.equal(c1.body.qualified, false);
   const { id, token } = c1.body;
   assert.equal((await call('PATCH', `/api/p/responses/${id}`, { token: 'errado', answers: a }, false)).status, 404);
-
-  Object.assign(a, { q_patrimonio: 'v_1m', q_parcela: 'pa_4', q_reserva: 'r_nao' });
-  let r = await call('PATCH', `/api/p/responses/${id}`, { token, answers: a, last: 'q_contato' }, false);
-  assert.equal(r.body.isLead, false);
-  a.q_contato = { nome: 'Maria Teste', whatsapp: '(48) 98888-7777', estado: 'SC', email: 'maria@teste.com' };
-  r = await call('PATCH', `/api/p/responses/${id}`, { token, answers: a, last: 'q_consorcio' }, false);
-  assert.equal(r.body.isLead, true);
-  assert.equal(r.body.qualified, true);
-  assert.ok(await waitFor(() => received.some((x) => x.event === 'lead.qualified')), 'webhook de qualificado chegou');
-  const evs = received.map((x) => x.event);
-  assert.deepEqual(evs.slice(0, 2), ['lead.created', 'lead.qualified'], 'ordem dos eventos');
-  const lead = received[0];
+  assert.ok(await waitFor(() => received.some((x) => x.event === 'lead.created')), 'CRM avisado no contato');
+  const lead = received.find((x) => x.event === 'lead.created');
   assert.equal(lead.phone_e164, '+5548988887777');
   assert.equal(lead.utm_content, 'P2-A');
-  assert.equal(lead.answers.parcela, 'R$2.000 a R$4.000');
+
+  // demais respostas → atualizações; qualificado ainda NÃO (só ao terminar)
+  for (const [k, v] of [['q_objetivo', 'o_casa'], ['q_prazo', 'p_agora'], ['q_patrimonio', 'v_1m'], ['q_parcela', 'pa_4'], ['q_reserva', 'r_nao']]) {
+    a[k] = v;
+    const r = await call('PATCH', `/api/p/responses/${id}`, { token, answers: a, last: k }, false);
+    assert.equal(r.body.qualified, false);
+  }
+  assert.ok(await waitFor(() => received.filter((x) => x.event === 'lead.updated').length >= 5), 'cada resposta atualiza o CRM');
+  assert.equal(received.filter((x) => x.event === 'lead.qualified').length, 0, 'qualificado não dispara no meio');
+  assert.equal(received.filter((x) => x.event === 'lead.updated').pop().answers.parcela, 'R$2.000 a R$4.000');
+  let r;
 
   // resposta parcial aparece no painel
   const list = (await call('GET', `/api/forms/${f.id}/responses?status=partial_lead`)).body;
@@ -82,16 +85,19 @@ test('fluxo completo do lead', async () => {
   Object.assign(a, { q_consorcio: 'c_nunca', q_decisor: 'd_conjuge' });
   r = await call('PATCH', `/api/p/responses/${id}`, { token, answers: a, last: null, final: true }, false);
   assert.equal(r.body.completed, true);
+  assert.equal(r.body.qualified, true);
   assert.equal(r.body.ending, 'e_agenda');
+  assert.ok(await waitFor(() => received.some((x) => x.event === 'lead.qualified')), 'qualificado ao terminar');
+  const order = received.map((x) => x.event).filter((e) => e !== 'lead.updated');
+  assert.deepEqual(order.slice(0, 3), ['lead.created', 'lead.qualified', 'response.completed']);
   const s = await call('POST', `/api/p/responses/${id}/scheduled`, { token, provider: 'google' }, false);
   assert.equal(s.status, 200);
   assert.ok(await waitFor(() => received.some((x) => x.event === 'meeting.scheduled')));
   assert.equal(received.filter((x) => x.event === 'lead.created').length, 1, 'lead não duplica');
 
   // abandono: lead que parou no meio
-  const b = { ...a }; delete b.q_consorcio; delete b.q_decisor;
-  b.q_contato = { nome: 'José Parado', whatsapp: '(11) 97777-6666', estado: 'SP' };
-  const c2 = await call('POST', `/api/p/${f.id}/responses`, { answers: b, last: 'q_consorcio', tracking }, false);
+  const b = { q_contato: { nome: 'José Parado', whatsapp: '11977776666' } };
+  const c2 = await call('POST', `/api/p/${f.id}/responses`, { answers: b, last: 'q_objetivo', tracking }, false);
   assert.equal(c2.body.isLead, true);
   const { DatabaseSync } = require('node:sqlite');
   const db = new DatabaseSync(path.join(dir, 'forms.db'));

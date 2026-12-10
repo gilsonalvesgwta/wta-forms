@@ -77,8 +77,9 @@ Cada evento faz um `POST` em JSON. Os eventos são:
 
 | Evento | Quando |
 |---|---|
-| `lead.created` | informou WhatsApp ou e-mail válido |
-| `lead.qualified` | é lead **e** atende a regra de qualificação |
+| `lead.created` | informou nome e WhatsApp (ou e-mail) válidos |
+| `lead.updated` | o lead respondeu mais uma pergunta (chega a cada resposta, com tudo até ali) |
+| `lead.qualified` | terminou o formulário **e** atende a regra de qualificação (dá para mudar para "assim que atender" na aba Qualificação) |
 | `response.completed` | terminou o formulário |
 | `meeting.scheduled` | agendou (com dia e horário, se tiver o token do Calendly) |
 | `lead.abandoned` | deixou o contato e parou no meio (tempo configurável) |
@@ -86,7 +87,9 @@ Cada evento faz um `POST` em JSON. Os eventos são:
 
 Campos principais: `name`, `first_name`, `phone`, `phone_e164`, `whatsapp` (só números, pronto para a API do WhatsApp), `email`, `state`, `is_lead`, `is_qualified`, `qualification_status`, `score`, `classification`, `answers.{chave}` (ex.: `answers.parcela`), `answers_text` (todas as respostas em texto), `answers_list`, `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`, `fbclid`, `gclid`, `tracking.*` (fbp, fbc, página, origem e todos os parâmetros da URL), `device`, `os`, `browser`, `meeting`, `ending`, `last_question` e `event_id`.
 
-No n8n, use um nó **Webhook** (método POST) e filtre por `{{$json.body.event}}`.
+No n8n, use um nó **Webhook** (método POST) e filtre por `{{$json.body.event}}`. Use `response_id` para atualizar o mesmo contato no CRM a cada evento (criar no `lead.created`, atualizar nos demais).
+
+O **PageView** do pixel dispara assim que a página abre, e também vai pela API de Conversões com o mesmo ID (sem duplicar).
 
 ## 6. Atualizar o sistema
 

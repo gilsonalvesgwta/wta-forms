@@ -113,6 +113,14 @@ const server = http.createServer(async (req, res) => {
 
 /* ---------- inicialização ---------- */
 Auth.ensureAdminFromEnv();
+if (!require('./db').getSetting('mig_2026_12_10')) {
+  for (const f of db.prepare('SELECT id, config, published FROM forms').all()) {
+    const fix = (s) => (s ? JSON.stringify(Templates.migrateConfig(JSON.parse(s), f.id)) : s);
+    db.prepare('UPDATE forms SET config=?, published=? WHERE id=?').run(fix(f.config), fix(f.published), f.id);
+  }
+  require('./db').setSetting('mig_2026_12_10', '1');
+  console.log('[init] ajuste 2026-12-10 aplicado (contato no início, lead.updated)');
+}
 if (db.prepare('SELECT COUNT(*) n FROM forms').get().n === 0) {
   const cfg = Templates.consorcio();
   db.prepare('INSERT INTO forms(id, slug, name, status, config) VALUES(?,?,?,?,?)')

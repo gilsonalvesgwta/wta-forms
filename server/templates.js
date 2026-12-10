@@ -67,6 +67,17 @@ function consorcio() {
     },
     questions: [
       {
+        id: 'q_contato', key: 'contato', type: 'contact', required: true,
+        title: 'Para começar, como podemos falar com você?',
+        description: 'Seu WhatsApp é usado só para enviar sua estratégia e confirmar a consultoria.',
+        fields: [
+          { key: 'nome', type: 'name', label: 'Nome completo', placeholder: 'Seu nome e sobrenome', required: true, requireFull: true },
+          { key: 'whatsapp', type: 'phone', label: 'WhatsApp com DDD', placeholder: '(00) 00000-0000', required: true }
+        ],
+        buttonLabel: 'Continuar',
+        logic: { showIf: null, jumps: [] }
+      },
+      {
         id: 'q_objetivo', key: 'objetivo', type: 'single', required: true,
         title: 'Qual é o seu principal objetivo?', description: '',
         options: [
@@ -121,18 +132,6 @@ function consorcio() {
         ], logic: { showIf: null, jumps: [] }
       },
       {
-        id: 'q_contato', key: 'contato', type: 'contact', required: true,
-        title: 'Coloque seus dados para agendar a consultoria', description: '',
-        fields: [
-          { key: 'nome', type: 'name', label: 'Nome completo', placeholder: 'Seu nome e sobrenome', required: true },
-          { key: 'whatsapp', type: 'phone', label: 'WhatsApp com DDD', placeholder: '(00) 00000-0000', required: true },
-          { key: 'estado', type: 'state', label: 'Estado', placeholder: 'Selecione seu estado', required: true, abroad: true },
-          { key: 'email', type: 'email', label: 'E-mail', placeholder: 'voce@email.com', required: false }
-        ],
-        buttonLabel: 'Continuar',
-        logic: { showIf: null, jumps: [] }
-      },
-      {
         id: 'q_consorcio', key: 'ja_teve_consorcio', type: 'single', required: true,
         title: 'Você já teve consórcio?', description: '',
         options: [
@@ -168,6 +167,7 @@ function consorcio() {
     },
     qualification: {
       enabled: true,
+      timing: 'complete',
       rule: {
         op: 'and',
         items: [
@@ -248,4 +248,30 @@ function blank() {
   };
 }
 
-module.exports = { consorcio, blank, defaultTheme, defaultTracking, defaultSettings };
+/**
+ * Ajustes únicos em formulários já existentes (rodam uma vez no início do servidor).
+ * 2026-12-10: contato (nome + WhatsApp) passa a ser a 1ª pergunta do modelo da Servocar,
+ * sem e-mail; webhooks que recebiam lead.created passam a receber lead.updated.
+ */
+function migrateConfig(cfg, formId) {
+  if (!cfg || !Array.isArray(cfg.questions)) return cfg;
+  for (const w of ((cfg.integrations || {}).webhooks || [])) {
+    if (Array.isArray(w.events) && w.events.includes('lead.created') && !w.events.includes('lead.updated')) w.events.push('lead.updated');
+  }
+  if (formId === 'f_consorcio') {
+    const i = cfg.questions.findIndex((q) => q.id === 'q_contato');
+    if (i > 0) {
+      const [c] = cfg.questions.splice(i, 1);
+      c.fields = (c.fields || []).filter((f) => f.type === 'name' || f.type === 'phone');
+      if (c.title === 'Coloque seus dados para agendar a consultoria') {
+        c.title = 'Para começar, como podemos falar com você?';
+        c.description = c.description || 'Seu WhatsApp é usado só para enviar sua estratégia e confirmar a consultoria.';
+      }
+      cfg.questions.unshift(c);
+    }
+    if (cfg.qualification && !cfg.qualification.timing) cfg.qualification.timing = 'complete';
+  }
+  return cfg;
+}
+
+module.exports = { migrateConfig, consorcio, blank, defaultTheme, defaultTracking, defaultSettings };

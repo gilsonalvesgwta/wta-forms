@@ -50,16 +50,20 @@ function processAnswers(form, row, body) {
   const ev = Engine.evaluate(cfg, answers);
   const t = now();
   const final = !!body.final && ev.ended;
+  const done = final || row.status === 'completed';
+  const timing = Engine.qualifyTiming(cfg);
+  const qualifiedNow = ev.qualified && (timing === 'asap' || done);
   const becameLead = ev.isLead && !row.is_lead;
-  const becameQualified = ev.isLead && ev.qualified && !row.qualified_at;
+  const becameQualified = ev.isLead && qualifiedNow && !row.qualified_at;
   const becameCompleted = final && row.status !== 'completed';
+  const answersChanged = JSON.stringify(answers) !== JSON.stringify(row.answers || {});
   const lastQ = typeof body.last === 'string' ? body.last.slice(0, 60) : row.last_question_id;
   const clientPath = Array.isArray(body.path) ? body.path.filter((x) => typeof x === 'string').slice(0, 300) : row.path;
 
   const upd = {
     answers: JSON.stringify(answers), path: JSON.stringify(clientPath), last_question_id: lastQ,
     score: ev.score, classification: ev.classification, is_lead: ev.isLead || row.is_lead ? 1 : 0,
-    is_qualified: ev.qualified ? 1 : 0,
+    is_qualified: qualifiedNow ? 1 : 0,
     name: ev.contact.name || row.name, email: ev.contact.email || row.email, phone: ev.contact.phone || row.phone,
     phone_e164: ev.contact.phone_e164 || row.phone_e164, state: ev.contact.state || row.state,
     status: becameCompleted ? 'completed' : row.status,
@@ -79,11 +83,12 @@ function processAnswers(form, row, body) {
     ending_name: ev.ending ? ev.ending.name : null
   });
   if (becameLead) Int.emit('lead.created', form, cfg, fresh);
+  else if (row.is_lead && answersChanged && !becameCompleted) Int.emit('lead.updated', form, cfg, fresh);
   if (becameQualified) Int.emit('lead.qualified', form, cfg, fresh);
   if (becameCompleted) Int.emit('response.completed', form, cfg, fresh);
 
   return {
-    id: row.id, token: row.token, isLead: !!fresh.is_lead, qualified: ev.qualified, score: ev.score,
+    id: row.id, token: row.token, isLead: !!fresh.is_lead, qualified: qualifiedNow, score: ev.score,
     classification: ev.classification, ending: ev.ending ? ev.ending.id : null, completed: fresh.status === 'completed'
   };
 }
@@ -91,9 +96,16 @@ function processAnswers(form, row, body) {
 function register(router) {
   router.post('/api/p/:formId/view', async (req, res, { params }) => {
     rateLimit('view:' + clientIp(req), 120, 60000);
-    await json(req, 4096).catch(() => ({}));
+    const b = await json(req, 8192).catch(() => ({}));
     const form = loadForm(params.formId);
-    if (form && form.published) bump(form.id, 'views');
+    if (form && form.published) {
+      if (b.count !== false) bump(form.id, 'views');
+      if (b.event_id) Int.capiPageView(form, form.published, {
+        event_id: String(b.event_id).slice(0, 80), page_url: String(b.page_url || '').slice(0, 900),
+        fbp: b.fbp ? String(b.fbp).slice(0, 200) : '', fbc: b.fbc ? String(b.fbc).slice(0, 300) : '',
+        ip: clientIp(req), ua: String(req.headers['user-agent'] || '').slice(0, 400)
+      });
+    }
     send(res, 204, '');
   });
 

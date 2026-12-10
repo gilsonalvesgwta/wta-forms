@@ -381,6 +381,9 @@
     return payload;
   }
 
+  /** 'complete' (padrão): Lead Qualificado só ao terminar · 'asap': assim que a regra for atendida */
+  const qualifyTiming = (config) => ((config.qualification || {}).timing === 'asap' ? 'asap' : 'complete');
+
   /** Operadores disponíveis por tipo de pergunta (usado no painel) */
   function operatorsFor(q) {
     if (!q) return [];
@@ -402,6 +405,6 @@
   return {
     TYPES, CHOICE_TYPES, hasOptions, isAnswered, evalCondition, computeScore, classify, makeCtx, isVisible,
     firstStep, nextStep, computePath, pruneAnswers, extractContact, selectEnding, evaluate, formatAnswer,
-    interpolate, buildPayload, operatorsFor, OPERATOR_LABELS, isRequiredSatisfied, qmapOf
+    interpolate, buildPayload, operatorsFor, qualifyTiming, OPERATOR_LABELS, isRequiredSatisfied, qmapOf
   };
 });

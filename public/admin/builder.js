@@ -571,7 +571,10 @@
       ruleCard.innerHTML = '';
       ruleCard.append(h('div', { class: 'card-head' }, h('div', { class: 'grow' }, h('h3', null, 'Regra de lead qualificado'), h('p', null, 'Quando verdadeira, o lead recebe status "qualificado", dispara o evento e pode ir para a tela de agendamento.')),
         A.toggle(c.qualification, 'enabled', '', null, { onChange: () => { A.changed(); paintRule(); runSim(); } })));
-      if (c.qualification.enabled) ruleCard.append(h('div', { class: 'card-pad' }, A.condBuilder(c.qualification.rule, { fields: c.questions.filter((q) => q.type !== 'statement'), score: true, onChange: runSim }),
+      if (c.qualification.enabled) ruleCard.append(h('div', { class: 'card-pad' },
+        A.field('Quando disparar o evento de Lead Qualificado', A.select(c.qualification, 'timing', [['complete', 'Só quando terminar o formulário (recomendado)'], ['asap', 'Assim que a regra for atendida, mesmo no meio']]),
+          'O evento de <b>Lead</b> sempre dispara assim que a pessoa informa nome e WhatsApp. O de <b>Lead Qualificado</b> só vai para quem se enquadrar na regra abaixo.'),
+        A.condBuilder(c.qualification.rule, { fields: c.questions.filter((q) => q.type !== 'statement'), score: true, onChange: runSim }),
         h('div', { class: 'help', style: { marginTop: '10px' }, html: 'Dica: misture respostas e pontuação. Ex.: <b>parcela a partir de R$1.000 OU reserva a partir de R$50 mil</b>, E prazo diferente de "apenas pesquisando".' })));
     };
     paintRule();

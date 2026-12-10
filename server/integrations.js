@@ -9,12 +9,13 @@ const Engine = require('../shared/engine');
 const EVENTS = {
   'response.started': 'Resposta iniciada (primeira pergunta respondida)',
   'lead.created': 'Lead identificado (informou contato)',
+  'lead.updated': 'Lead respondeu mais uma pergunta (atualização)',
   'lead.qualified': 'Lead qualificado',
   'response.completed': 'Formulário concluído',
   'meeting.scheduled': 'Reunião agendada',
   'lead.abandoned': 'Lead abandonou antes de terminar'
 };
-const DEFAULT_EVENTS = ['lead.created', 'lead.qualified', 'response.completed', 'meeting.scheduled', 'lead.abandoned'];
+const DEFAULT_EVENTS = ['lead.created', 'lead.updated', 'lead.qualified', 'response.completed', 'meeting.scheduled', 'lead.abandoned'];
 
 const KIND = { 'lead.created': 'lead', 'lead.qualified': 'qualified', 'response.completed': 'complete', 'meeting.scheduled': 'schedule' };
 const eventId = (responseId, kind) => `${responseId}-${kind}`;
@@ -91,6 +92,20 @@ function emit(event, form, config, row) {
   }
   const capi = capiEvent(config, Object.assign({ form_name: form.name }, row), event);
   if (capi) enqueue({ kind: 'capi', form_id: form.id, response_id: row.id, target_name: `Meta CAPI · ${capi.name}`, event, url: capi.url, payload: capi.payload });
+}
+
+/** PageView pela API de Conversões (mesmo event_id do pixel no navegador) */
+function capiPageView(form, config, info) {
+  const t = config.tracking || {};
+  if (!t.metaPixelId || !t.metaCapiToken || !info.event_id) return;
+  const ud = { client_ip_address: info.ip || undefined, client_user_agent: info.ua || undefined };
+  if (info.fbp) ud.fbp = info.fbp;
+  if (info.fbc) ud.fbc = info.fbc;
+  const body = { data: [{ event_name: 'PageView', event_time: Math.floor(Date.now() / 1000), event_id: info.event_id, action_source: 'website',
+    event_source_url: info.page_url || undefined, user_data: ud, custom_data: { form_name: form.name } }] };
+  if (t.metaTestCode) body.test_event_code = t.metaTestCode;
+  enqueue({ kind: 'capi', form_id: form.id, target_name: 'Meta CAPI · PageView', event: 'page_view',
+    url: `https://graph.facebook.com/v21.0/${encodeURIComponent(t.metaPixelId)}/events?access_token=${encodeURIComponent(t.metaCapiToken)}`, payload: body });
 }
 
 let running = false;
@@ -198,4 +213,4 @@ function sweepAbandoned(loadForm) {
   }
 }
 
-module.exports = { capiEvent, EVENTS, DEFAULT_EVENTS, emit, processQueue, retry, testWebhook, fetchCalendly, sweepAbandoned, logEvent, eventId };
+module.exports = { capiPageView, capiEvent, EVENTS, DEFAULT_EVENTS, emit, processQueue, retry, testWebhook, fetchCalendly, sweepAbandoned, logEvent, eventId };

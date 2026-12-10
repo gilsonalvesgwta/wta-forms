@@ -7,11 +7,28 @@ const T = require('../server/templates');
 const base = { q_objetivo: 'o_casa', q_prazo: 'p_agora', q_patrimonio: 'v_500', q_parcela: 'pa_2', q_reserva: 'r_nao' };
 const contato = { nome: 'João Silva', whatsapp: '(48) 99999-1234', estado: 'SC' };
 
-test('não é lead antes do contato, mesmo qualificado', () => {
-  const r = E.evaluate(T.consorcio(), base);
-  assert.equal(r.isLead, false);
-  assert.equal(r.qualified, true);
-  assert.equal(r.ended, false);
+test('contato é a primeira pergunta e vira lead só com nome + WhatsApp', () => {
+  const c = T.consorcio();
+  assert.equal(c.questions[0].id, 'q_contato');
+  assert.deepEqual(c.questions[0].fields.map((f) => f.type), ['name', 'phone']);
+  const r = E.evaluate(c, { q_contato: contato });
+  assert.equal(r.isLead, true);
+  assert.equal(r.qualified, false, 'sem respostas ainda não qualifica');
+  assert.equal(E.qualifyTiming(c), 'complete');
+});
+
+test('migração move o contato para o início em formulários antigos', () => {
+  const old = T.consorcio();
+  const [ct] = old.questions.splice(0, 1);
+  ct.title = 'Coloque seus dados para agendar a consultoria';
+  ct.fields.push({ key: 'estado', type: 'state', label: 'Estado' }, { key: 'email', type: 'email', label: 'E-mail' });
+  old.questions.splice(5, 0, ct);
+  old.integrations.webhooks = [{ events: ['lead.created', 'lead.qualified'] }];
+  delete old.qualification.timing;
+  const m = T.migrateConfig(old, 'f_consorcio');
+  assert.equal(m.questions[0].id, 'q_contato');
+  assert.equal(m.questions[0].fields.length, 2);
+  assert.ok(m.integrations.webhooks[0].events.includes('lead.updated'));
 });
 
 test('vira lead e qualificado ao informar WhatsApp válido', () => {
@@ -52,13 +69,14 @@ test('aviso condicional do cônjuge', () => {
 
 test('salto condicional e pergunta suprimida', () => {
   const c = T.consorcio();
-  c.questions[4].logic.jumps = [{ when: { op: 'and', items: [{ q: 'q_reserva', cmp: 'in', value: ['r_nao'] }] }, to: 'q_contato' }];
-  c.questions[6].logic.showIf = { op: 'and', items: [{ q: 'q_objetivo', cmp: 'in', value: ['o_multiplicar'] }] };
-  assert.equal(E.nextStep(c, { q_reserva: 'r_nao' }, 'q_reserva').question.id, 'q_contato');
-  assert.equal(E.nextStep(c, { q_objetivo: 'o_casa' }, 'q_contato').question.id, 'q_decisor');
-  assert.equal(E.nextStep(c, { q_objetivo: 'o_multiplicar' }, 'q_contato').question.id, 'q_consorcio');
+  const qi = (id) => c.questions.find((q) => q.id === id);
+  qi('q_reserva').logic.jumps = [{ when: { op: 'and', items: [{ q: 'q_reserva', cmp: 'in', value: ['r_nao'] }] }, to: 'q_decisor' }];
+  qi('q_consorcio').logic.showIf = { op: 'and', items: [{ q: 'q_objetivo', cmp: 'in', value: ['o_multiplicar'] }] };
+  assert.equal(E.nextStep(c, { q_reserva: 'r_nao' }, 'q_reserva').question.id, 'q_decisor');
+  assert.equal(E.nextStep(c, { q_reserva: 'r_50', q_objetivo: 'o_casa' }, 'q_reserva').question.id, 'q_decisor');
+  assert.equal(E.nextStep(c, { q_reserva: 'r_50', q_objetivo: 'o_multiplicar' }, 'q_reserva').question.id, 'q_consorcio');
   // respostas de perguntas fora do caminho são descartadas
-  const r = E.evaluate(c, { ...base, q_objetivo: 'o_casa', q_contato: contato, q_consorcio: 'c_desisti', q_decisor: 'd_sozinho' });
+  const r = E.evaluate(c, { ...base, q_objetivo: 'o_casa', q_reserva: 'r_50', q_contato: contato, q_consorcio: 'c_desisti', q_decisor: 'd_sozinho' });
   assert.equal(r.answers.q_consorcio, undefined);
   assert.equal(r.ended, true);
 });
@@ -68,6 +86,18 @@ test('pontuação e classificação', () => {
   const r = E.evaluate(c, { ...base, q_contato: contato, q_consorcio: 'c_ativas', q_decisor: 'd_sozinho' });
   assert.equal(r.score, 10 + 30 + 10 + 10 + 0 + 10 + 10);
   assert.equal(r.classification, 'Morno');
+});
+
+test('WhatsApp colado em qualquer formato', () => {
+  const n = (s) => BR.parsePhoneInput(s, '+55');
+  assert.equal(n('+55 (48) 99999-1234').national, '48999991234');
+  assert.equal(n('5548999991234').national, '48999991234');
+  assert.equal(n('048 99999-1234').national, '48999991234');
+  assert.equal(n('015 48 99999 1234').national, '48999991234');
+  assert.equal(n('55 99999-1234').national, '55999991234', 'DDD 55 (RS) não é confundido com o código do país');
+  assert.deepEqual(n('+351 912 345 678'), { dial: '+351', national: '912345678' });
+  assert.equal(BR.normalizePhone('+55 48 99999-1234').valid, true);
+  assert.equal(BR.normalizePhone('048999991234').e164, '+5548999991234');
 });
 
 test('telefones brasileiros e internacionais', () => {

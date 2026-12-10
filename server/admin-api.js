@@ -340,7 +340,7 @@ function register(router) {
     Auth.requireUser(req); getFormOr404(params.id);
     const st = urlOf(req).searchParams.get('status');
     const rows = db.prepare(`SELECT d.id, d.kind, d.target_name, d.event, d.status, d.attempts, d.last_code, d.last_error, d.last_body, d.created_at, d.updated_at, d.next_attempt_at,
-      d.response_id, r.name FROM deliveries d LEFT JOIN responses r ON r.id = d.response_id WHERE d.form_id=? ${st ? 'AND d.status=?' : ''} ORDER BY d.id DESC LIMIT 200`)
+      d.response_id, r.name FROM deliveries d LEFT JOIN responses r ON r.id = d.response_id WHERE d.form_id=? AND NOT (d.event='page_view' AND d.status='success') ${st ? 'AND d.status=?' : ''} ORDER BY d.id DESC LIMIT 200`)
       .all(...(st ? [params.id, st] : [params.id]));
     const counts = db.prepare(`SELECT status, COUNT(*) n FROM deliveries WHERE form_id=? GROUP BY status`).all(params.id);
     ok(res, { rows, counts: Object.fromEntries(counts.map((c) => [c.status, c.n])) });

@@ -168,7 +168,8 @@
   function checkEvents() {
     const ev = E.evaluate(cfg, S.answers);
     if (ev.isLead && !S.fired.lead) { S.fired.lead = 1; fire('lead'); }
-    if (ev.isLead && ev.qualified && !S.fired.qualified) { S.fired.qualified = 1; fire('qualified'); }
+    const timing = E.qualifyTiming(cfg);
+    if (ev.isLead && ev.qualified && (timing === 'asap' || S.completed) && !S.fired.qualified) { S.fired.qualified = 1; fire('qualified'); }
     persist();
   }
 
@@ -337,7 +338,7 @@
       let picked = false;
       const opts = BR.COUNTRIES.map((c) => { const s = !picked && c.dial === country; if (s) picked = true; return `<option value="${c.dial}" data-code="${c.code}" ${s ? 'selected' : ''}>${c.flag} ${c.dial}</option>`; }).join('');
       return `<div class="field" ${attrs}>${label}<div class="phone"><select class="input" data-country aria-label="País">${opts}</select>
-        <input class="input${big}" type="tel" inputmode="tel" autocomplete="tel-national" data-in placeholder="${esc(f.placeholder || '(00) 00000-0000')}" value="${esc(country === '+55' ? BR.maskPhoneBR(val.number) : val.number || '')}"></div>${err}</div>`;
+        <div class="phone-in"><input class="input${big}" type="tel" inputmode="tel" autocomplete="tel" data-in placeholder="${esc(f.placeholder || '(00) 00000-0000')}" value="${esc(country === '+55' ? BR.maskPhoneBR(val.number) : val.number || '')}"><span class="phone-ok" aria-hidden="true">${I.check}</span></div></div>${err}</div>`;
     }
     if (type === 'state') {
       return `<div class="field" ${attrs}>${label}<select class="input" data-in autocomplete="address-level1"><option value="">${esc(f.placeholder || 'Selecione seu estado')}</option>
@@ -422,7 +423,7 @@
     const country = $('[data-country]', fld);
     const onInput = () => {
       fld.classList.remove('invalid');
-      if (type === 'phone' && (!country || country.value === '+55')) { const p = input.selectionStart, before = input.value.length; input.value = BR.maskPhoneBR(input.value); try { input.setSelectionRange(p + input.value.length - before, p + input.value.length - before); } catch {} }
+      if (type === 'phone') formatPhone(fld, input, country);
       if (type === 'cpf') input.value = BR.maskCPF(input.value);
       if (type === 'cep') { input.value = BR.maskCEP(input.value); if (BR.digits(input.value).length === 8) lookupCep(fld, input.value); }
       if (type === 'money') input.value = BR.maskMoney(input.value);
@@ -433,7 +434,8 @@
       }
     };
     input.addEventListener('input', onInput);
-    if (country) country.addEventListener('change', () => { input.value = country.value === '+55' ? BR.maskPhoneBR(input.value) : BR.digits(input.value); input.placeholder = country.value === '+55' ? '(00) 00000-0000' : 'Número com código de área'; input.focus(); });
+    if (type === 'phone') formatPhone(fld, input, country, true);
+    if (country) country.addEventListener('change', () => { formatPhone(fld, input, country, true); input.placeholder = country.value === '+55' ? '(00) 00000-0000' : 'Número com código de área'; input.focus(); });
     if (input.tagName === 'SELECT') input.addEventListener('change', () => fld.classList.remove('invalid'));
     if (type === 'name') input.addEventListener('blur', () => {
       input.value = input.value.replace(/\s+/g, ' ').trim().split(' ').map((w, i) => {
@@ -441,6 +443,27 @@
         return i > 0 && /^(da|de|do|das|dos|e)$/.test(lw) ? lw : lw.charAt(0).toLocaleUpperCase('pt-BR') + lw.slice(1);
       }).join(' ');
     });
+  }
+
+  /* WhatsApp: aceita digitar ou colar em qualquer formato e mostra ✓ quando o número é válido */
+  function formatPhone(fld, input, country, keepCaret) {
+    const raw = input.value;
+    const caret = input.selectionStart == null ? raw.length : input.selectionStart;
+    const digitsBefore = BR.digits(raw.slice(0, caret)).length;
+    const parsed = BR.parsePhoneInput(raw, country ? country.value : '+55');
+    if (country && parsed.dial !== country.value && [...country.options].some((o) => o.value === parsed.dial)) country.value = parsed.dial;
+    const br = parsed.dial === '+55';
+    const out = br ? BR.maskPhoneBR(parsed.national) : parsed.national;
+    if (out !== raw) {
+      input.value = out;
+      // posiciona o cursor depois do mesmo número de dígitos (ou no fim, se colou)
+      let pos = out.length;
+      const removed = BR.digits(raw).length - BR.digits(out).length;
+      if (!keepCaret && removed <= 0) { let n = 0; for (pos = 0; pos < out.length && n < digitsBefore; pos++) if (/\d/.test(out[pos])) n++; }
+      try { if (document.activeElement === input) input.setSelectionRange(pos, pos); } catch {}
+    }
+    const p = BR.normalizePhone(br ? out : { country: parsed.dial, number: parsed.national });
+    fld.classList.toggle('valid', !!(p && p.valid));
   }
 
   async function lookupCep(fld, cep) {
@@ -772,7 +795,18 @@
     return;
   }
   if (!PREVIEW) {
-    try { if (!sessionStorage.getItem('wtaf:v:' + form.id)) { sessionStorage.setItem('wtaf:v:' + form.id, '1'); navigator.sendBeacon ? navigator.sendBeacon(`/api/p/${form.id}/view`, new Blob(['{}'], { type: 'application/json' })) : fetch(`/api/p/${form.id}/view`, { method: 'POST', body: '{}', keepalive: true }); } } catch {}
+    try { window.dataLayer = window.dataLayer || []; window.dataLayer.push({ event: 'wta_page_view', form_id: form.id, form_name: form.name, page_view_id: window.__wtafPv }); } catch {}
+    // registra a visita e envia o PageView pela API de Conversões (mesmo ID do pixel → sem duplicar)
+    let sent = false;
+    const sendView = () => {
+      if (sent) return; sent = true;
+      const first = !sessionStorage.getItem('wtaf:v:' + form.id);
+      try { sessionStorage.setItem('wtaf:v:' + form.id, '1'); } catch {}
+      const body = JSON.stringify(Object.assign({ count: first, event_id: window.__wtafPv || null, page_url: location.href }, lateTracking()));
+      try { navigator.sendBeacon ? navigator.sendBeacon(`/api/p/${form.id}/view`, new Blob([body], { type: 'application/json' })) : fetch(`/api/p/${form.id}/view`, { method: 'POST', body, keepalive: true, headers: { 'Content-Type': 'application/json' } }); } catch {}
+    };
+    setTimeout(sendView, 1200);
+    addEventListener('pagehide', sendView);
   }
   const resumed = restore();
   if (resumed && S.completed && S.endingId) {

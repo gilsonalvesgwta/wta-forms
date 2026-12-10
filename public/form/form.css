@@ -152,6 +152,12 @@ select.input option { background: #1b1e24; color: #f4f4f4; }
 .input.big { height: 66px; font-size: 22px; border-width: 0 0 2px; border-radius: 0; background: transparent; padding: 0 2px; backdrop-filter: none; }
 .input.big:focus { box-shadow: none; background: transparent; }
 .phone { display: flex; gap: 8px; }
+.phone-in { position: relative; flex: 1; min-width: 0; }
+.phone-in .input { padding-right: 48px; }
+.phone-ok { position: absolute; right: 14px; top: 50%; transform: translateY(-50%) scale(.5); width: 24px; height: 24px; border-radius: 50%; background: #22C55E; color: #fff; display: grid; place-items: center; opacity: 0; transition: .25s var(--ease); pointer-events: none; }
+.phone-ok svg { width: 14px; height: 14px; }
+.field.valid .phone-ok { opacity: 1; transform: translateY(-50%) scale(1); }
+.field.valid .phone-in .input { border-color: color-mix(in srgb, #22C55E 70%, var(--line)); }
 .phone select.input { width: 112px; flex: none; padding: 0 30px 0 14px; background-position: right 12px center; }
 .err { display: none; margin-top: 8px; font-size: 14px; color: #FF8A8A; font-weight: 500; }
 .field.invalid .input, .invalid > .input { border-color: #FF6B6B; }

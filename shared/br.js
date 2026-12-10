@@ -36,6 +36,27 @@
     return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
   }
 
+  /**
+   * Interpreta o que a pessoa digitou ou colou: "+55 48 99999-1234", "5548999991234",
+   * "048 99999 1234", "015 48 99999-1234" (código de operadora), "+351 912 345 678"...
+   */
+  function parsePhoneInput(raw, dial) {
+    const s = String(raw == null ? '' : raw).trim();
+    let d = digits(s);
+    if (s.startsWith('+') || s.startsWith('00')) {
+      if (s.startsWith('00')) d = d.slice(2);
+      const c = COUNTRIES.slice().sort((a, b) => b.dial.length - a.dial.length).find((c) => d.startsWith(c.dial.slice(1)));
+      if (c) { d = d.slice(c.dial.length - 1); dial = c.dial; }
+    }
+    dial = dial || '+55';
+    if (dial === '+55') {
+      d = d.replace(/^0+/, '');
+      if (d.length >= 12 && d.startsWith('55')) d = d.slice(2);
+      if (d.length > 11) d = d.slice(-11);
+    }
+    return { dial, national: d };
+  }
+
   /** Aceita "(48) 99999-0000", "+55 48 ...", ou { country:'+351', number:'...' } */
   function normalizePhone(value) {
     if (!value) return null;
@@ -47,7 +68,7 @@
         const d = digits(s);
         if (d.startsWith('55') && (d.length === 12 || d.length === 13)) { dial = '+55'; num = d.slice(2); }
         else return d.length >= 8 && d.length <= 15 ? { e164: '+' + d, valid: true, br: false, display: s } : null;
-      } else num = digits(s);
+      } else num = parsePhoneInput(s, '+55').national;
     }
     if (dial === '+55') {
       if (num.startsWith('55') && num.length >= 12) num = num.slice(2);
@@ -103,5 +124,5 @@
     return best && bd <= 2 ? s.slice(0, at + 1) + best : null;
   }
 
-  return { STATES, ABROAD, COUNTRIES, digits, maskPhoneBR, normalizePhone, validCPF, maskCPF, maskCEP, maskMoney, parseMoney, validEmail, suggestEmail };
+  return { STATES, ABROAD, COUNTRIES, digits, parsePhoneInput, maskPhoneBR, normalizePhone, validCPF, maskCPF, maskCEP, maskMoney, parseMoney, validEmail, suggestEmail };
 });

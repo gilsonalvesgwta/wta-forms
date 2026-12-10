@@ -82,7 +82,7 @@ test('fluxo completo do lead', async () => {
   const list = (await call('GET', `/api/forms/${f.id}/responses?status=partial_lead`)).body;
   assert.equal(list.total, 1);
 
-  Object.assign(a, { q_consorcio: 'c_nunca', q_decisor: 'd_conjuge' });
+  Object.assign(a, { q_consorcio: 'c_nunca', q_estado: 'SC', q_decisor: 'd_conjuge' });
   r = await call('PATCH', `/api/p/responses/${id}`, { token, answers: a, last: null, final: true }, false);
   assert.equal(r.body.completed, true);
   assert.equal(r.body.qualified, true);

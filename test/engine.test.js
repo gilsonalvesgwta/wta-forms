@@ -5,7 +5,7 @@ const BR = require('../shared/br');
 const T = require('../server/templates');
 
 const base = { q_objetivo: 'o_casa', q_prazo: 'p_agora', q_patrimonio: 'v_500', q_parcela: 'pa_2', q_reserva: 'r_nao' };
-const contato = { nome: 'João Silva', whatsapp: '(48) 99999-1234', estado: 'SC' };
+const contato = { nome: 'João Silva', whatsapp: '(48) 99999-1234' };
 
 test('contato é a primeira pergunta e vira lead só com nome + WhatsApp', () => {
   const c = T.consorcio();
@@ -29,6 +29,11 @@ test('migração move o contato para o início em formulários antigos', () => {
   assert.equal(m.questions[0].id, 'q_contato');
   assert.equal(m.questions[0].fields.length, 2);
   assert.ok(m.integrations.webhooks[0].events.includes('lead.updated'));
+  const old2 = JSON.parse(JSON.stringify(m)); old2.questions = old2.questions.filter((q) => q.id !== 'q_estado');
+  const m2 = T.migrateConfigState(old2, 'f_consorcio');
+  const ids = m2.questions.map((q) => q.id);
+  assert.equal(ids[ids.length - 2], 'q_estado', 'estado entra antes de "Quem decide"');
+  assert.equal(T.migrateConfigState(m2, 'f_consorcio').questions.filter((q) => q.type === 'state').length, 1, 'não duplica');
 });
 
 test('vira lead e qualificado ao informar WhatsApp válido', () => {
@@ -55,7 +60,7 @@ test('regra do documento: parcela >= 1000 OU reserva >= 50 mil, E não "apenas p
 
 test('tela final: qualificado → agenda, não qualificado → obrigado', () => {
   const c = T.consorcio();
-  const full = { ...base, q_contato: contato, q_consorcio: 'c_nunca', q_decisor: 'd_sozinho' };
+  const full = { ...base, q_contato: contato, q_consorcio: 'c_nunca', q_estado: 'SC', q_decisor: 'd_sozinho' };
   assert.equal(E.evaluate(c, full).ending.id, 'e_agenda');
   assert.equal(E.evaluate(c, { ...full, q_prazo: 'p_pesquisando' }).ending.id, 'e_obrigado');
 });
@@ -73,17 +78,17 @@ test('salto condicional e pergunta suprimida', () => {
   qi('q_reserva').logic.jumps = [{ when: { op: 'and', items: [{ q: 'q_reserva', cmp: 'in', value: ['r_nao'] }] }, to: 'q_decisor' }];
   qi('q_consorcio').logic.showIf = { op: 'and', items: [{ q: 'q_objetivo', cmp: 'in', value: ['o_multiplicar'] }] };
   assert.equal(E.nextStep(c, { q_reserva: 'r_nao' }, 'q_reserva').question.id, 'q_decisor');
-  assert.equal(E.nextStep(c, { q_reserva: 'r_50', q_objetivo: 'o_casa' }, 'q_reserva').question.id, 'q_decisor');
+  assert.equal(E.nextStep(c, { q_reserva: 'r_50', q_objetivo: 'o_casa' }, 'q_reserva').question.id, 'q_estado');
   assert.equal(E.nextStep(c, { q_reserva: 'r_50', q_objetivo: 'o_multiplicar' }, 'q_reserva').question.id, 'q_consorcio');
   // respostas de perguntas fora do caminho são descartadas
-  const r = E.evaluate(c, { ...base, q_objetivo: 'o_casa', q_reserva: 'r_50', q_contato: contato, q_consorcio: 'c_desisti', q_decisor: 'd_sozinho' });
+  const r = E.evaluate(c, { ...base, q_objetivo: 'o_casa', q_reserva: 'r_50', q_contato: contato, q_consorcio: 'c_desisti', q_estado: 'SC', q_decisor: 'd_sozinho' });
   assert.equal(r.answers.q_consorcio, undefined);
   assert.equal(r.ended, true);
 });
 
 test('pontuação e classificação', () => {
   const c = T.consorcio();
-  const r = E.evaluate(c, { ...base, q_contato: contato, q_consorcio: 'c_ativas', q_decisor: 'd_sozinho' });
+  const r = E.evaluate(c, { ...base, q_contato: contato, q_consorcio: 'c_ativas', q_estado: 'SC', q_decisor: 'd_sozinho' });
   assert.equal(r.score, 10 + 30 + 10 + 10 + 0 + 10 + 10);
   assert.equal(r.classification, 'Morno');
 });
@@ -112,7 +117,7 @@ test('telefones brasileiros e internacionais', () => {
 
 test('payload para CRM traz respostas por chave, contato e UTMs', () => {
   const c = T.consorcio();
-  const r = E.evaluate(c, { ...base, q_contato: contato, q_consorcio: 'c_nunca', q_decisor: 'd_conjuge', 'q_decisor:extra': 'Ter 3 imóveis' });
+  const r = E.evaluate(c, { ...base, q_contato: contato, q_consorcio: 'c_nunca', q_estado: 'SC', q_decisor: 'd_conjuge', 'q_decisor:extra': 'Ter 3 imóveis' });
   const p = E.buildPayload(c, { id: 'f', name: 'F', slug: 'f' }, { id: 'r1', answers: r.answers, contact: r.contact, tracking: { utm_content: 'P2-A' }, is_lead: 1, is_qualified: 1 }, { event: 'lead.created' });
   assert.equal(p.answers.parcela, 'R$1.000 a R$2.000');
   assert.equal(p.answers.quem_decide_complemento, 'Ter 3 imóveis');

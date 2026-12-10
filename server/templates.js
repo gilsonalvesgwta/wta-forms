@@ -39,6 +39,12 @@ const defaultSettings = () => ({
   submitLabel: 'Enviar'
 });
 
+const stateQuestion = () => ({
+  id: 'q_estado', key: 'estado', type: 'state', required: true, abroad: true,
+  title: 'Em qual estado você mora?', description: '',
+  logic: { showIf: null, jumps: [] }
+});
+
 function consorcio() {
   return {
     version: 1,
@@ -141,6 +147,7 @@ function consorcio() {
           opt('c_desisti', 'Já tive e desisti', 0)
         ], logic: { showIf: null, jumps: [] }
       },
+      stateQuestion(),
       {
         id: 'q_decisor', key: 'quem_decide', type: 'single', required: true,
         title: 'Quem decide junto com você?', description: '',
@@ -274,4 +281,14 @@ function migrateConfig(cfg, formId) {
   return cfg;
 }
 
-module.exports = { migrateConfig, consorcio, blank, defaultTheme, defaultTracking, defaultSettings };
+/** 2026-12-10 (b): estado volta como pergunta própria, perto do fim (antes de "Quem decide") */
+function migrateConfigState(cfg, formId) {
+  if (!cfg || !Array.isArray(cfg.questions) || formId !== 'f_consorcio') return cfg;
+  const hasState = cfg.questions.some((q) => q.type === 'state' || (q.type === 'contact' && (q.fields || []).some((f) => f.type === 'state')));
+  if (hasState) return cfg;
+  const at = cfg.questions.findIndex((q) => q.id === 'q_decisor');
+  cfg.questions.splice(at >= 0 ? at : cfg.questions.length, 0, stateQuestion());
+  return cfg;
+}
+
+module.exports = { migrateConfig, migrateConfigState, consorcio, blank, defaultTheme, defaultTracking, defaultSettings };

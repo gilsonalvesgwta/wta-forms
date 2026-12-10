@@ -116,6 +116,16 @@
     const more = h('button', { class: 'btn icon', title: 'Mais opções' }, A.icon('dots'));
     more.onclick = () => A.menu(more, [
       { label: 'Abrir pré-visualização em nova aba', icon: 'eye', onClick: () => window.open(`/preview/${f.id}`, '_blank') },
+      { label: 'Exportar configuração (JSON)', icon: 'download', onClick: async () => {
+        await save();
+        const cfg = clone(W.cfg);
+        if (cfg.tracking) { delete cfg.tracking.metaCapiToken; delete cfg.tracking.metaTestCode; }
+        if (cfg.integrations) { cfg.integrations.webhooks = []; delete cfg.integrations.calendlyToken; }
+        const data = { source: 'wta-forms', version: 1, exported_at: new Date().toISOString(), form: { name: f.name, slug: f.slug }, config: cfg };
+        const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })), download: `wta-forms-${f.slug}.json` });
+        document.body.append(a); a.click(); a.remove();
+        A.toast('Configuração exportada (sem tokens e webhooks)');
+      } },
       { label: 'Duplicar formulário', icon: 'dup', onClick: async () => { await save(); const r = await api('POST', `/api/forms/${f.id}/duplicate`); A.toast('Cópia criada'); A.go(`#/form/${r.id}/build`); } },
       f.isPublished ? { label: 'Descartar alterações não publicadas', icon: 'refresh', onClick: async () => {
         if (await A.confirm('Descartar alterações?', 'O rascunho volta a ficar igual à versão publicada.', 'Descartar', true)) { await api('POST', `/api/forms/${f.id}/discard`); W.form = null; A.openWorkspace(f.id, W.tab); }
